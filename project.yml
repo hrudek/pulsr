@@ -38,7 +38,6 @@ targets:
         UILaunchScreen: {}
         UIBackgroundModes:
           - bluetooth-peripheral
-          - workout-processing
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations:
@@ -68,7 +67,7 @@ targets:
         CFBundleLocalizations: [de, en]
         WKApplication: true
         WKCompanionAppBundleIdentifier: dev.rudek.pulsr
-        UIBackgroundModes:
+        WKBackgroundModes:
           - workout-processing
         NSHealthShareUsageDescription: Pulsr liest deine Live-Herzfrequenz auf der Apple Watch, um sie an dein iPhone und deinen Fahrradcomputer zu senden.
         NSHealthUpdateUsageDescription: Pulsr startet eine Fahrradsitzung für kontinuierliche Pulsmessung und verwirft sie standardmäßig am Ende, um doppelte Einträge zu vermeiden.
