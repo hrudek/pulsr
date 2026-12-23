@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-minimum=26.0
+minimum=27.1
 version_of() { /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$1/Contents/Info.plist"; }
 at_least() { [[ "$(printf '%s\n%s\n' "$minimum" "$1" | sort -V | head -1)" == "$minimum" ]]; }
 if [[ -n "${XCODE_PATH:-}" ]]; then
