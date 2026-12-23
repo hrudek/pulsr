@@ -51,7 +51,8 @@ class PulsrConfigTests(unittest.TestCase):
         self.assertEqual(config['bundle_ids'], BUNDLE_IDS)
         self.assertEqual((config['team_id'], config['app_group'], config['display_name']),
                          (TEAM, GROUP, 'Pulsr'))
-        self.assertEqual(config['testflight_group'], 'Pulsr Internal')
+        self.assertEqual((config['asc_app_id'], config['asc_app_name'], config['testflight_group']),
+                         ('6851330499', 'Pulsr HR Bridge', 'Pulsr Internal'))
         self.assertEqual(config_module.marketing_version(), '0.1.0')
 
         project = (REPO / 'project.yml').read_text()

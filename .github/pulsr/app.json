@@ -11,7 +11,7 @@
     "dev.rudek.pulsr": "Pulsr/Pulsr.entitlements",
     "dev.rudek.pulsr.watchkitapp": "PulsrWatch/PulsrWatch.entitlements"
   },
-  "asc_app_id": "0",
-  "asc_app_name": "Pulsr",
+  "asc_app_id": "6851330499",
+  "asc_app_name": "Pulsr HR Bridge",
   "testflight_group": "Pulsr Internal"
 }
