@@ -2,11 +2,13 @@
 *.xcodeproj/
 *.xcworkspace/
 !*.xcworkspace/contents.xcworkspacedata
+*/Info.plist
 DerivedData/
 build/
 .build/
 .swiftpm/
 xcuserdata/
+__pycache__/
 
 # Signing & Secrets (never commit)
 *.p12

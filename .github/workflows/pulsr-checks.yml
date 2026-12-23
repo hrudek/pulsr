@@ -1,0 +1,46 @@
+name: Checks
+run-name: "Checks · ${{ github.event_name == 'pull_request' && format('PR #{0}', github.event.number) || github.ref_name }}"
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pulsr-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Script tests, ShellCheck, actionlint
+        run: bash .github/pulsr/checks.sh
+
+  swift:
+    name: Swift logic tests (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Cache the SwiftPM build
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: .build/linux
+          key: swift-linux-${{ hashFiles('.github/pulsr/linux-test.sh', 'Package.swift') }}-${{ hashFiles('Shared/**/*.swift', 'PulsrTests/**/*.swift') }}
+          restore-keys: swift-linux-${{ hashFiles('.github/pulsr/linux-test.sh', 'Package.swift') }}-
+      - name: swift build and swift test (Swift 6.4.3 image)
+        run: bash .github/pulsr/linux-test.sh

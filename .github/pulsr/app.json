@@ -1,0 +1,17 @@
+{
+  "app": "pulsr",
+  "scheme": "Pulsr",
+  "project": "Pulsr.xcodeproj",
+  "product": "Pulsr",
+  "team_id": "2ZNGF24932",
+  "bundle_id": "dev.rudek.pulsr",
+  "app_group": "group.dev.rudek.pulsr",
+  "display_name": "Pulsr",
+  "entitlements": {
+    "dev.rudek.pulsr": "Pulsr/Pulsr.entitlements",
+    "dev.rudek.pulsr.watchkitapp": "PulsrWatch/PulsrWatch.entitlements"
+  },
+  "asc_app_id": "0",
+  "asc_app_name": "Pulsr",
+  "testflight_group": "Pulsr Internal"
+}
