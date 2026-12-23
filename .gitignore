@@ -1,0 +1,24 @@
+# Xcode / XcodeGen
+*.xcodeproj/
+*.xcworkspace/
+!*.xcworkspace/contents.xcworkspacedata
+DerivedData/
+build/
+.build/
+.swiftpm/
+xcuserdata/
+
+# Signing & Secrets (never commit)
+*.p12
+*.cer
+*.pem
+*.p8
+*.mobileprovision
+*.ipa
+*.ipa.age
+*.agekey
+
+# OS / Editor
+.DS_Store
+*.swp
+*~

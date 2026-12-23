@@ -1,0 +1,19 @@
+# Pulsar
+
+**Pulsar** is an iOS + watchOS companion app that bridges live Apple Watch heart rate data over Bluetooth Low Energy (Standard Heart Rate Service `0x180D` / Measurement `0x2A37`) to bike computers — built specifically for seamless pairing with the **iGPSPORT BSC300T**.
+
+## Goals
+
+- **1-Tap Start from iPhone:** Opening Pulsar (or triggering via Shortcut / Action Button) starts BLE Heart Rate advertising (`0x180D`) in the foreground and automatically launches the Apple Watch workout session (`HKHealthStore.startWatchApp`).
+- **Battery-Friendly Watch Session:** Runs `HKWorkoutSession` with `locationType = .indoor` so the Apple Watch does not duplicate GPS tracking already performed by the BSC300T.
+- **Reliable Background Streaming:** Uses watchOS 10+ / iOS 17+ Workout Mirroring (`startMirroringToCompanionDevice` + `sendToRemoteWorkoutSession`) paired with CoreBluetooth `bluetooth-peripheral` background mode and State Preservation & Restoration.
+- **Clean Apple Health Integration:** Supports discarding the sensor-only Watch session (`discardWorkout()`) to prevent duplicate workouts alongside synced bike computer rides, with an optional mode to save the workout if desired.
+- **Auto-Stop on Disconnect:** Automatically ends the Watch session when the bike computer disconnects after a ride (configurable grace period).
+
+## Conventions
+
+- **Bundle IDs:** `dev.rudek.pulsar` (iOS), `dev.rudek.pulsar.watchkitapp` (watchOS)
+- **App Group:** `group.dev.rudek.pulsar`
+- **Apple Team ID:** `2ZNGF24932`
+- **Local Testing:** Linux Swift tests (`swift test`) + `simbox` iOS/watchOS simulator smoke tests
+- **Release Builds:** GitHub Actions macOS runner → signed IPA + TestFlight upload (following the `hrudek/orbit` CI/CD pattern)
