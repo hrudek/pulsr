@@ -11,8 +11,6 @@ final class WatchHeartRateBroadcaster: NSObject, @unchecked Sendable {
         var diagnostics: String
     }
 
-    private static let startTimeout: TimeInterval = 10
-
     private let logger = Logger(subsystem: "dev.rudek.pulsr.watch", category: "DirectBroadcast")
     private let queue = DispatchQueue(label: "dev.rudek.pulsr.watch.broadcast", qos: .userInitiated)
     private let name: String
@@ -25,6 +23,7 @@ final class WatchHeartRateBroadcaster: NSObject, @unchecked Sendable {
     private var pendingValues: [String: Data] = [:]
     private var batteryLevel = BatteryLevelEncoder.encode(percent: 100)
     private var startTimer: DispatchWorkItem?
+    private var startTimeout = DirectStartTimeout(limit: 10)
     private var lastBluetoothError: String?
     private var lastStatus: Status?
 
@@ -169,21 +168,24 @@ final class WatchHeartRateBroadcaster: NSObject, @unchecked Sendable {
         guard machine.phase == .preparing else {
             startTimer?.cancel()
             startTimer = nil
+            startTimeout.reset()
             return
         }
         guard startTimer == nil else { return }
         let timer = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.startTimer = nil
-            // The system's Bluetooth permission prompt may stay open for any length of time.
-            if CBManager.authorization == .notDetermined {
-                self.updateStartTimer()
-            } else {
+            if self.startTimeout.hasExpired(
+                at: ProcessInfo.processInfo.systemUptime,
+                isPermissionPending: CBManager.authorization == .notDetermined
+            ) {
                 self.handle(.startTimedOut)
+            } else {
+                self.updateStartTimer()
             }
         }
         startTimer = timer
-        queue.asyncAfter(deadline: .now() + Self.startTimeout, execute: timer)
+        queue.asyncAfter(deadline: .now() + 1, execute: timer)
     }
 
     private func reportStatus() {

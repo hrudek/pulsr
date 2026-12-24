@@ -30,6 +30,12 @@ public struct WatchHeartRateRoute: Sendable, Equatable {
         case startMirroring
     }
 
+    /// Identifies one session, so work that resumes after an `await` can tell whether it still belongs to it.
+    public struct Run: Sendable, Equatable {
+        fileprivate let number: Int
+    }
+
+    public private(set) var run = Run(number: 0)
     /// `nil` while no session runs.
     public private(set) var active: HeartRatePath?
     /// Why the current session left the direct path, if it did.
@@ -39,9 +45,18 @@ public struct WatchHeartRateRoute: Sendable, Equatable {
 
     public init() {}
 
-    public mutating func begin(origin: Origin, chosen: HeartRatePath) {
+    @discardableResult
+    public mutating func begin(origin: Origin, chosen: HeartRatePath) -> Run {
+        let next = Run(number: run.number + 1)
         self = WatchHeartRateRoute()
+        run = next
         active = origin == .phone ? .viaPhone : chosen
+        return next
+    }
+
+    /// Path `run` uses now, or `nil` once it was stopped or replaced by a newer session.
+    public func path(for run: Run) -> HeartRatePath? {
+        run == self.run ? active : nil
     }
 
     public mutating func end() {

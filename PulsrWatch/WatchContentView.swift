@@ -5,10 +5,18 @@ struct WatchContentView: View {
     @State private var isChoosingPath = false
 
     var body: some View {
-        ViewThatFits(in: .vertical) {
-            content
-            ScrollView { content }
+        VStack(spacing: 4) {
+            ViewThatFits(in: .vertical) {
+                content
+                ScrollView { content }
+            }
+            .frame(maxHeight: .infinity)
+            startStopButton
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(1)
         }
+        .padding(.horizontal, 6)
+        .padding(.bottom, 8)
         .ignoresSafeArea(edges: .bottom)
         .sheet(isPresented: $isChoosingPath) {
             WatchPathView(controller: controller)
@@ -84,30 +92,31 @@ struct WatchContentView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            Spacer(minLength: 2)
-
-            Button {
-                Task {
-                    if controller.isRunning {
-                        await controller.stop()
-                    } else {
-                        await controller.startLocally()
-                    }
-                }
-            } label: {
-                Label(
-                    controller.isRunning ? "Stopp" : "Start",
-                    systemImage: controller.isRunning ? "stop.fill" : "play.fill"
-                )
-                .font(.headline)
-                .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(controller.isRunning ? .red : accentColor)
-            .disabled(controller.state == .stopping)
+            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 6)
-        .padding(.bottom, 8)
+    }
+
+    private var startStopButton: some View {
+        Button {
+            Task {
+                if controller.isRunning {
+                    await controller.stop()
+                } else {
+                    await controller.startLocally()
+                }
+            }
+        } label: {
+            Label(
+                controller.isRunning ? "Stopp" : "Start",
+                systemImage: controller.isRunning ? "stop.fill" : "play.fill"
+            )
+            .font(.headline)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(controller.isRunning ? .red : accentColor)
+        .disabled(controller.state == .stopping)
     }
 
     private var accentColor: Color {

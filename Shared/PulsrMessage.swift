@@ -78,14 +78,18 @@ public struct WatchConfigurationSnapshot: Codable, Sendable, Equatable {
     /// `nil` when the sending build does not sync auto-stop yet. The Watch needs both values for its direct path.
     public let autoStopOnDisconnect: Bool?
     public let disconnectGraceSeconds: Int?
+    /// `nil` when the sending build does not sync the sensor name yet.
+    public let advertisedName: String?
 
     public init(
         workoutMode: PulsrWorkoutMode,
         locationMode: PulsrLocationMode,
         zoneProfile: HeartRateZoneProfile? = nil,
         autoStopOnDisconnect: Bool? = nil,
-        disconnectGraceSeconds: Int? = nil
+        disconnectGraceSeconds: Int? = nil,
+        advertisedName: String? = nil
     ) {
+        self.advertisedName = advertisedName
         self.autoStopOnDisconnect = autoStopOnDisconnect
         self.disconnectGraceSeconds = disconnectGraceSeconds
         self.workoutMode = workoutMode
@@ -100,6 +104,7 @@ public struct WatchConfigurationSnapshot: Codable, Sendable, Equatable {
         zoneProfile = try? container.decodeIfPresent(HeartRateZoneProfile.self, forKey: .zoneProfile)
         autoStopOnDisconnect = try? container.decodeIfPresent(Bool.self, forKey: .autoStopOnDisconnect)
         disconnectGraceSeconds = try? container.decodeIfPresent(Int.self, forKey: .disconnectGraceSeconds)
+        advertisedName = try? container.decodeIfPresent(String.self, forKey: .advertisedName)
     }
 
     /// Property-list form for `WCSession.updateApplicationContext`.
@@ -113,6 +118,7 @@ public struct WatchConfigurationSnapshot: Codable, Sendable, Equatable {
         }
         context["autoStopOnDisconnect"] = autoStopOnDisconnect
         context["disconnectGraceSeconds"] = disconnectGraceSeconds
+        context["advertisedName"] = advertisedName
         return context
     }
 
@@ -129,7 +135,8 @@ public struct WatchConfigurationSnapshot: Codable, Sendable, Equatable {
                 try? JSONDecoder().decode(HeartRateZoneProfile.self, from: $0)
             },
             autoStopOnDisconnect: applicationContext["autoStopOnDisconnect"] as? Bool,
-            disconnectGraceSeconds: applicationContext["disconnectGraceSeconds"] as? Int
+            disconnectGraceSeconds: applicationContext["disconnectGraceSeconds"] as? Int,
+            advertisedName: applicationContext["advertisedName"] as? String
         )
     }
 }

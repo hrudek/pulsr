@@ -102,7 +102,8 @@ public struct PulsrSettings: Codable, Sendable, Equatable {
             locationMode: locationMode,
             zoneProfile: activeZoneProfile,
             autoStopOnDisconnect: autoStopOnDisconnect,
-            disconnectGraceSeconds: disconnectGraceSeconds
+            disconnectGraceSeconds: disconnectGraceSeconds,
+            advertisedName: advertisedName
         )
     }
 
@@ -114,6 +115,7 @@ public struct PulsrSettings: Codable, Sendable, Equatable {
         }
         autoStopOnDisconnect = configuration.autoStopOnDisconnect ?? autoStopOnDisconnect
         disconnectGraceSeconds = configuration.disconnectGraceSeconds ?? disconnectGraceSeconds
+        advertisedName = configuration.advertisedName ?? advertisedName
     }
 
     /// Maximum used for zones by heart rate reserve.

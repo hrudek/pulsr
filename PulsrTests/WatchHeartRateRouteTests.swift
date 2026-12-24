@@ -78,6 +78,43 @@ final class WatchHeartRateRouteTests: XCTestCase {
         XCTAssertFalse(route.shouldAutoStop(at: t0.addingTimeInterval(3600), settings: settings))
     }
 
+    func testStopDuringStartInvalidatesTheRun() {
+        for path in HeartRatePath.allCases {
+            var route = WatchHeartRateRoute()
+            let run = route.begin(origin: .watch, chosen: path)
+            XCTAssertEqual(route.path(for: run), path)
+            route.end()
+            XCTAssertNil(route.path(for: run))
+        }
+    }
+
+    func testStartReplacedByNewerSessionStaysInvalid() {
+        var route = WatchHeartRateRoute()
+        let first = route.begin(origin: .watch, chosen: .direct)
+        route.end()
+        let second = route.begin(origin: .phone, chosen: .direct)
+        XCTAssertNil(route.path(for: first))
+        XCTAssertEqual(route.path(for: second), .viaPhone)
+    }
+
+    func testPhoneTakeoverDuringStartKeepsTheRunOnThePhonePath() {
+        var route = WatchHeartRateRoute()
+        let run = route.begin(origin: .watch, chosen: .direct)
+        _ = route.phoneRequestedSession()
+        XCTAssertEqual(route.path(for: run), .viaPhone)
+        route.end()
+        XCTAssertNil(route.path(for: run))
+    }
+
+    func testStopDuringFallbackInvalidatesTheRun() {
+        var route = WatchHeartRateRoute()
+        let run = route.begin(origin: .watch, chosen: .direct)
+        _ = route.broadcastChanged(to: .failed(.timedOut), now: t0)
+        XCTAssertEqual(route.path(for: run), .viaPhone)
+        route.end()
+        XCTAssertNil(route.path(for: run))
+    }
+
     func testChosenPathDefaultsToPhoneAndSurvivesSettingsSync() throws {
         let defaults = try makeDefaults()
         XCTAssertEqual(HeartRatePath.load(from: defaults), .viaPhone)
@@ -89,8 +126,12 @@ final class WatchHeartRateRouteTests: XCTestCase {
         XCTAssertEqual(HeartRatePath.load(from: defaults), .direct)
     }
 
-    func testAutoStopSettingsReachWatchOnBothTransports() throws {
-        let phone = PulsrSettings(autoStopOnDisconnect: false, disconnectGraceSeconds: 600)
+    func testDirectModeSettingsReachWatchOnBothTransports() throws {
+        let phone = PulsrSettings(
+            autoStopOnDisconnect: false,
+            disconnectGraceSeconds: 600,
+            advertisedName: "Mein Sensor"
+        )
         let context = phone.watchConfiguration.applicationContext
         let message = try PulsrMessageCodec.encode(.command(.configure(phone.watchConfiguration)))
         guard case .command(.configure(let viaMessage)) = try PulsrMessageCodec.decode(message) else {
@@ -101,14 +142,20 @@ final class WatchHeartRateRouteTests: XCTestCase {
             watch.apply(configuration)
             XCTAssertFalse(watch.autoStopOnDisconnect)
             XCTAssertEqual(watch.disconnectGraceSeconds, 600)
+            XCTAssertEqual(watch.advertisedName, "Mein Sensor")
         }
     }
 
-    func testConfigurationFromOlderPhoneKeepsAutoStopSettings() {
-        var watch = PulsrSettings(autoStopOnDisconnect: false, disconnectGraceSeconds: 600)
+    func testConfigurationFromOlderPhoneKeepsDirectModeSettings() {
+        var watch = PulsrSettings(
+            autoStopOnDisconnect: false,
+            disconnectGraceSeconds: 600,
+            advertisedName: "Mein Sensor"
+        )
         watch.apply(WatchConfigurationSnapshot(workoutMode: .saveWorkout, locationMode: .indoor))
         XCTAssertFalse(watch.autoStopOnDisconnect)
         XCTAssertEqual(watch.disconnectGraceSeconds, 600)
+        XCTAssertEqual(watch.advertisedName, "Mein Sensor")
     }
 
     func testStalePulseIsSentAsNoContact() {
