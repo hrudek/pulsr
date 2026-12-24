@@ -41,7 +41,7 @@ struct PulsrRootView: View {
         guard let zone = controller.currentZone else {
             return controller.stateMachine.isBridgeActive ? Color(red: 0.24, green: 0.78, blue: 0.96) : Color(red: 0.95, green: 0.30, blue: 0.42)
         }
-        switch zone.number {
+        switch zone.level {
         case 1: return Color(red: 0.42, green: 0.76, blue: 0.98)
         case 2: return Color(red: 0.20, green: 0.84, blue: 0.58)
         case 3: return Color(red: 0.98, green: 0.75, blue: 0.22)
@@ -127,7 +127,7 @@ struct PulsrRootView: View {
                             .padding(.vertical, 3)
                             .background(accentColor.opacity(0.24), in: Capsule())
                             .foregroundStyle(accentColor)
-                        Text("\(zone.name) · \(zone.percentOfMax)%")
+                        Text("\(zone.name) · \(zone.rangeText)")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.white.opacity(0.88))
                     }

@@ -64,12 +64,4 @@ final class HeartRateMeasurementTests: XCTestCase {
         XCTAssertNil(BatteryLevelEncoder.percent(fromFraction: -1.0))
         XCTAssertEqual(BatteryLevelEncoder.percent(fromFraction: 0.846), 85)
     }
-
-    func testHeartRateZoneEvaluation() {
-        XCTAssertEqual(HeartRateZone.evaluate(bpm: 105, maxHeartRate: 190).number, 1)
-        XCTAssertEqual(HeartRateZone.evaluate(bpm: 125, maxHeartRate: 190).number, 2)
-        XCTAssertEqual(HeartRateZone.evaluate(bpm: 145, maxHeartRate: 190).number, 3)
-        XCTAssertEqual(HeartRateZone.evaluate(bpm: 162, maxHeartRate: 190).number, 4)
-        XCTAssertEqual(HeartRateZone.evaluate(bpm: 178, maxHeartRate: 190).number, 5)
-    }
 }

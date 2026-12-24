@@ -43,7 +43,7 @@ targets:
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         NSBluetoothAlwaysUsageDescription: Pulsr sendet deine Live-Herzfrequenz per Bluetooth Low Energy (Standard-Herzfrequenzprofil 0x180D) an deinen Fahrradcomputer.
-        NSHealthShareUsageDescription: Pulsr liest deine Live-Herzfrequenz von der Apple Watch, um sie an deinen Fahrradcomputer zu übertragen.
+        NSHealthShareUsageDescription: Pulsr liest deine Live-Herzfrequenz von der Apple Watch, um sie an deinen Fahrradcomputer zu übertragen, und berechnet aus Ruhepuls und Herzfrequenzverlauf deine persönlichen Pulszonen.
         NSHealthUpdateUsageDescription: Pulsr startet eine Apple-Watch-Trainingssession zur optischen Pulsmessung und speichert Workouts nur auf deinen Wunsch in Apple Health.
     settings:
       base:
@@ -69,7 +69,7 @@ targets:
         WKCompanionAppBundleIdentifier: dev.rudek.pulsr
         WKBackgroundModes:
           - workout-processing
-        NSHealthShareUsageDescription: Pulsr liest deine Live-Herzfrequenz auf der Apple Watch, um sie an dein iPhone und deinen Fahrradcomputer zu senden.
+        NSHealthShareUsageDescription: Pulsr liest deine Live-Herzfrequenz auf der Apple Watch, um deine Pulszone anzuzeigen und den Puls an dein iPhone und deinen Fahrradcomputer zu senden.
         NSHealthUpdateUsageDescription: Pulsr startet eine Fahrradsitzung für kontinuierliche Pulsmessung und verwirft sie standardmäßig am Ende, um doppelte Einträge zu vermeiden.
     settings:
       base:

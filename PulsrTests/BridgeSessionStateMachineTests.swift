@@ -108,7 +108,7 @@ final class BridgeSessionStateMachineTests: XCTestCase {
         XCTAssertEqual(sm.watchState, .running)
         XCTAssertEqual(effects, [
             .startAdvertising(name: "Pulsr HR"),
-            .sendWatchCommand(.configure(WatchConfigurationSnapshot(workoutMode: .discardSensorOnly, locationMode: .indoor))),
+            .sendWatchCommand(.configure(PulsrSettings.default.watchConfiguration)),
         ])
 
         // Re-attaching mirroring handler on reconnect should not drop BLE or duplicate startAdvertising.
@@ -116,7 +116,7 @@ final class BridgeSessionStateMachineTests: XCTestCase {
         let reconnectEffects = sm.mirroringSessionAttached(sessionID: "watch-init-1", now: t0.addingTimeInterval(12))
         XCTAssertEqual(sm.subscribedCentralCount, 1)
         XCTAssertEqual(reconnectEffects, [
-            .sendWatchCommand(.configure(WatchConfigurationSnapshot(workoutMode: .discardSensorOnly, locationMode: .indoor))),
+            .sendWatchCommand(.configure(PulsrSettings.default.watchConfiguration)),
         ])
     }
 

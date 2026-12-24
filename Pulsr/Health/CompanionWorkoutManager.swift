@@ -18,15 +18,29 @@ final class CompanionWorkoutManager: NSObject {
         var onMirroringAttached: @MainActor (String?) -> Void
         var onMirroringMessage: @MainActor (PulsrMessage) -> Void
         var onMirroringDisconnected: @MainActor (String?) -> Void
+        var onWatchSessionReady: @MainActor () -> Void
     }
 
     private let logger = Logger(subsystem: "dev.rudek.pulsr", category: "CompanionHealth")
     private let healthStore = HKHealthStore()
+    private let zoneReader: HeartRateZoneReader
+    private let typesToShare: Set<HKSampleType> = [HKObjectType.workoutType()]
+    /// Reads the bridge cannot work without. Only these decide `healthAccessState`, so a new zone type
+    /// that has not been asked for yet never blocks the auto-start.
+    private let bridgeReadTypes: Set<HKObjectType> = [
+        HKObjectType.workoutType(),
+        HKQuantityType(.heartRate),
+    ]
     private var mirroredSession: HKWorkoutSession?
     private var callbacks: Callbacks?
     private var isBootstrapped = false
 
     private(set) var healthAccessState: HealthAccessState = .unknown
+
+    override init() {
+        zoneReader = HeartRateZoneReader(healthStore: healthStore)
+        super.init()
+    }
 
     func bootstrap(callbacks: Callbacks) {
         guard !isBootstrapped else { return }
@@ -52,14 +66,8 @@ final class CompanionWorkoutManager: NSObject {
             return .unavailable
         }
 
-        let typesToShare: Set<HKSampleType> = [HKObjectType.workoutType()]
-        let typesToRead: Set<HKObjectType> = [
-            HKObjectType.workoutType(),
-            HKQuantityType(.heartRate),
-        ]
-
         do {
-            let status = try await healthStore.statusForAuthorizationRequest(toShare: typesToShare, read: typesToRead)
+            let status = try await healthStore.statusForAuthorizationRequest(toShare: typesToShare, read: bridgeReadTypes)
             switch status {
             case .unnecessary:
                 healthAccessState = .authorized
@@ -81,20 +89,35 @@ final class CompanionWorkoutManager: NSObject {
             return .unavailable
         }
 
-        let typesToShare: Set<HKSampleType> = [HKObjectType.workoutType()]
-        let typesToRead: Set<HKObjectType> = [
-            HKObjectType.workoutType(),
-            HKQuantityType(.heartRate),
-        ]
-
         do {
-            try await healthStore.requestAuthorization(toShare: typesToShare, read: typesToRead)
+            try await healthStore.requestAuthorization(
+                toShare: typesToShare,
+                read: bridgeReadTypes.union(HeartRateZoneReader.readTypes)
+            )
             healthAccessState = .authorized
         } catch {
             logger.error("HealthKit authorization failed: \(error.localizedDescription, privacy: .public)")
             healthAccessState = .needsAuthorization
         }
         return healthAccessState
+    }
+
+    /// Asks for zone data that existing users were never asked for. A refusal only affects the zones.
+    func requestZoneAuthorizationIfNeeded() async {
+        do {
+            let status = try await healthStore.statusForAuthorizationRequest(
+                toShare: [],
+                read: HeartRateZoneReader.readTypes
+            )
+            guard status == .shouldRequest else { return }
+            try await healthStore.requestAuthorization(toShare: [], read: HeartRateZoneReader.readTypes)
+        } catch {
+            logger.error("Zone authorization failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    func readZoneData(keeping previous: HealthZoneData) async -> HealthZoneData {
+        await zoneReader.read(keeping: previous)
     }
 
     func launchWatchApp(locationMode: PulsrLocationMode) async throws {
@@ -136,11 +159,7 @@ final class CompanionWorkoutManager: NSObject {
 
     func syncSettingsToWatch(_ settings: WatchConfigurationSnapshot) {
         guard WCSession.isSupported(), WCSession.default.activationState == .activated else { return }
-        let context: [String: Any] = [
-            "workoutMode": settings.workoutMode.rawValue,
-            "locationMode": settings.locationMode.rawValue,
-        ]
-        try? WCSession.default.updateApplicationContext(context)
+        try? WCSession.default.updateApplicationContext(settings.applicationContext)
     }
 
     private func registerMirroringHandler() {
@@ -229,7 +248,19 @@ extension CompanionWorkoutManager: WCSessionDelegate {
         _ session: WCSession,
         activationDidCompleteWith activationState: WCSessionActivationState,
         error: (any Error)?
-    ) {}
+    ) {
+        notifyWatchSessionReady()
+    }
+
+    nonisolated func sessionWatchStateDidChange(_ session: WCSession) {
+        notifyWatchSessionReady()
+    }
+
+    private nonisolated func notifyWatchSessionReady() {
+        Task { @MainActor [weak self] in
+            self?.callbacks?.onWatchSessionReady()
+        }
+    }
 
     nonisolated func sessionDidBecomeInactive(_ session: WCSession) {}
 

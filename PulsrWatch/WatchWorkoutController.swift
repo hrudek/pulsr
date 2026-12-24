@@ -45,7 +45,7 @@ final class WatchWorkoutController: NSObject {
 
     var currentZone: HeartRateZone? {
         guard let bpm = currentBPM, bpm > 0 else { return nil }
-        return HeartRateZone.evaluate(bpm: bpm, maxHeartRate: settings.maxHeartRate)
+        return settings.activeZoneProfile.zone(for: bpm)
     }
 
     var isRunning: Bool {
@@ -227,9 +227,7 @@ final class WatchWorkoutController: NSObject {
             logger.info("Received stop command from iPhone (saveWorkout=\(saveWorkout))")
             await stop(saveWorkout: saveWorkout)
         case .configure(let config):
-            settings.workoutMode = config.workoutMode
-            settings.locationMode = config.locationMode
-            settings.save(to: defaults)
+            applyConfiguration(config)
         case .ping:
             await sendMessage(.status(WatchStatusUpdate(
                 workoutState: state,
@@ -238,6 +236,11 @@ final class WatchWorkoutController: NSObject {
                 sessionID: currentSessionID
             )))
         }
+    }
+
+    private func applyConfiguration(_ configuration: WatchConfigurationSnapshot) {
+        settings.apply(configuration)
+        settings.save(to: defaults)
     }
 
     private func sendMessage(_ message: PulsrMessage) async {
@@ -358,20 +361,19 @@ extension WatchWorkoutController: WCSessionDelegate {
         _ session: WCSession,
         activationDidCompleteWith activationState: WCSessionActivationState,
         error: (any Error)?
-    ) {}
+    ) {
+        // A context received by an older build is not delivered again after an update.
+        guard let configuration = WatchConfigurationSnapshot(applicationContext: session.receivedApplicationContext)
+        else { return }
+        Task { @MainActor [weak self] in
+            self?.applyConfiguration(configuration)
+        }
+    }
 
     nonisolated func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
-        let workoutRaw = applicationContext["workoutMode"] as? String
-        let locationRaw = applicationContext["locationMode"] as? String
+        guard let configuration = WatchConfigurationSnapshot(applicationContext: applicationContext) else { return }
         Task { @MainActor [weak self] in
-            guard let self else { return }
-            if let workoutRaw, let mode = PulsrWorkoutMode(rawValue: workoutRaw) {
-                self.settings.workoutMode = mode
-            }
-            if let locationRaw, let mode = PulsrLocationMode(rawValue: locationRaw) {
-                self.settings.locationMode = mode
-            }
-            self.settings.save(to: self.defaults)
+            self?.applyConfiguration(configuration)
         }
     }
 

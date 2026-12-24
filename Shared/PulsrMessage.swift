@@ -73,10 +73,51 @@ public struct WatchStatusUpdate: Codable, Sendable, Equatable {
 public struct WatchConfigurationSnapshot: Codable, Sendable, Equatable {
     public let workoutMode: PulsrWorkoutMode
     public let locationMode: PulsrLocationMode
+    /// `nil` when the sending build does not know zones yet or uses a format this build cannot read.
+    public let zoneProfile: HeartRateZoneProfile?
 
-    public init(workoutMode: PulsrWorkoutMode, locationMode: PulsrLocationMode) {
+    public init(
+        workoutMode: PulsrWorkoutMode,
+        locationMode: PulsrLocationMode,
+        zoneProfile: HeartRateZoneProfile? = nil
+    ) {
         self.workoutMode = workoutMode
         self.locationMode = locationMode
+        self.zoneProfile = zoneProfile
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        workoutMode = try container.decode(PulsrWorkoutMode.self, forKey: .workoutMode)
+        locationMode = try container.decode(PulsrLocationMode.self, forKey: .locationMode)
+        zoneProfile = try? container.decodeIfPresent(HeartRateZoneProfile.self, forKey: .zoneProfile)
+    }
+
+    /// Property-list form for `WCSession.updateApplicationContext`.
+    public var applicationContext: [String: Any] {
+        var context: [String: Any] = [
+            "workoutMode": workoutMode.rawValue,
+            "locationMode": locationMode.rawValue,
+        ]
+        if let zoneProfile, let data = try? JSONEncoder().encode(zoneProfile) {
+            context["zoneProfile"] = data
+        }
+        return context
+    }
+
+    public init?(applicationContext: [String: Any]) {
+        guard let workoutMode = (applicationContext["workoutMode"] as? String).flatMap(PulsrWorkoutMode.init),
+              let locationMode = (applicationContext["locationMode"] as? String).flatMap(PulsrLocationMode.init)
+        else {
+            return nil
+        }
+        self.init(
+            workoutMode: workoutMode,
+            locationMode: locationMode,
+            zoneProfile: (applicationContext["zoneProfile"] as? Data).flatMap {
+                try? JSONDecoder().decode(HeartRateZoneProfile.self, from: $0)
+            }
+        )
     }
 }
 

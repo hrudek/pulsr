@@ -52,14 +52,9 @@ struct SettingsView: View {
                     Text("Schaltet sich der BSC300T nach der Fahrt ab, beendet Pulsr die Watch-Session nach Ablauf der Karenzzeit automatisch.")
                 }
 
-                Section("Herzfrequenz & BLE-Sensor") {
-                    Stepper(
-                        "Max. Herzfrequenz: \(controller.settings.maxHeartRate) BPM",
-                        value: binding(\.maxHeartRate),
-                        in: 120...230,
-                        step: 1
-                    )
+                HeartRateZoneSection(controller: controller)
 
+                Section("BLE-Sensor") {
                     HStack {
                         Text("BLE-Name")
                         Spacer()
