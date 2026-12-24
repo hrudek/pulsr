@@ -82,6 +82,14 @@ public struct HeartRateMeasurement: Sendable, Equatable {
         self.rrIntervalsSeconds = rrIntervalsSeconds
     }
 
+    /// Measurement to transmit at `now`: 0 bpm without sensor contact once the last pulse is too old.
+    public static func current(bpm: Int, receivedAt: Date, now: Date, staleAfter: TimeInterval) -> HeartRateMeasurement {
+        guard bpm > 0, now.timeIntervalSince(receivedAt) <= staleAfter else {
+            return HeartRateMeasurement(bpm: 0, sensorContact: .supportedNotDetected)
+        }
+        return HeartRateMeasurement(bpm: UInt16(clamping: bpm))
+    }
+
     /// Encodes the measurement according to the Bluetooth GATT Heart Rate Service specification.
     public func encode() -> Data {
         var flags: UInt8 = sensorContact.flagBits

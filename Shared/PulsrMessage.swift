@@ -75,12 +75,19 @@ public struct WatchConfigurationSnapshot: Codable, Sendable, Equatable {
     public let locationMode: PulsrLocationMode
     /// `nil` when the sending build does not know zones yet or uses a format this build cannot read.
     public let zoneProfile: HeartRateZoneProfile?
+    /// `nil` when the sending build does not sync auto-stop yet. The Watch needs both values for its direct path.
+    public let autoStopOnDisconnect: Bool?
+    public let disconnectGraceSeconds: Int?
 
     public init(
         workoutMode: PulsrWorkoutMode,
         locationMode: PulsrLocationMode,
-        zoneProfile: HeartRateZoneProfile? = nil
+        zoneProfile: HeartRateZoneProfile? = nil,
+        autoStopOnDisconnect: Bool? = nil,
+        disconnectGraceSeconds: Int? = nil
     ) {
+        self.autoStopOnDisconnect = autoStopOnDisconnect
+        self.disconnectGraceSeconds = disconnectGraceSeconds
         self.workoutMode = workoutMode
         self.locationMode = locationMode
         self.zoneProfile = zoneProfile
@@ -91,6 +98,8 @@ public struct WatchConfigurationSnapshot: Codable, Sendable, Equatable {
         workoutMode = try container.decode(PulsrWorkoutMode.self, forKey: .workoutMode)
         locationMode = try container.decode(PulsrLocationMode.self, forKey: .locationMode)
         zoneProfile = try? container.decodeIfPresent(HeartRateZoneProfile.self, forKey: .zoneProfile)
+        autoStopOnDisconnect = try? container.decodeIfPresent(Bool.self, forKey: .autoStopOnDisconnect)
+        disconnectGraceSeconds = try? container.decodeIfPresent(Int.self, forKey: .disconnectGraceSeconds)
     }
 
     /// Property-list form for `WCSession.updateApplicationContext`.
@@ -102,6 +111,8 @@ public struct WatchConfigurationSnapshot: Codable, Sendable, Equatable {
         if let zoneProfile, let data = try? JSONEncoder().encode(zoneProfile) {
             context["zoneProfile"] = data
         }
+        context["autoStopOnDisconnect"] = autoStopOnDisconnect
+        context["disconnectGraceSeconds"] = disconnectGraceSeconds
         return context
     }
 
@@ -116,7 +127,9 @@ public struct WatchConfigurationSnapshot: Codable, Sendable, Equatable {
             locationMode: locationMode,
             zoneProfile: (applicationContext["zoneProfile"] as? Data).flatMap {
                 try? JSONDecoder().decode(HeartRateZoneProfile.self, from: $0)
-            }
+            },
+            autoStopOnDisconnect: applicationContext["autoStopOnDisconnect"] as? Bool,
+            disconnectGraceSeconds: applicationContext["disconnectGraceSeconds"] as? Int
         )
     }
 }

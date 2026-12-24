@@ -54,8 +54,14 @@ final class WatchHeartRateBroadcaster: NSObject, @unchecked Sendable {
         }
     }
 
-    func stop() {
-        queue.async { [self] in handle(.stop) }
+    /// Returns once advertising has been told to stop and the services are removed.
+    func stop() async {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in
+                handle(.stop)
+                continuation.resume()
+            }
+        }
     }
 
     func publishHeartRate(_ measurement: HeartRateMeasurement) {
@@ -66,7 +72,9 @@ final class WatchHeartRateBroadcaster: NSObject, @unchecked Sendable {
 
     func publishBatteryLevel(_ percent: Int) {
         queue.async { [self] in
-            batteryLevel = BatteryLevelEncoder.encode(percent: percent)
+            let level = BatteryLevelEncoder.encode(percent: percent)
+            guard level != batteryLevel else { return }
+            batteryLevel = level
             send(batteryLevel, to: PulsrBluetoothUUID.batteryLevel)
         }
     }
