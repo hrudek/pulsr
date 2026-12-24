@@ -25,6 +25,7 @@ final class PulsrController {
     private var tickTask: Task<Void, Never>?
     private var hasBootstrapped = false
     private var hasPerformedAutoStart = false
+    private var zoneRefreshTask: Task<Void, Never>?
 
     private init() {
         self.defaults = UserDefaults(suiteName: PulsrConstants.appGroupID) ?? .standard
@@ -49,7 +50,7 @@ final class PulsrController {
 
     var currentZone: HeartRateZone? {
         guard let bpm = displayedBPM else { return nil }
-        return HeartRateZone.evaluate(bpm: bpm, maxHeartRate: settings.maxHeartRate)
+        return settings.activeZoneProfile.zone(for: bpm)
     }
 
     var disconnectSecondsRemaining: Int? {
@@ -91,6 +92,10 @@ final class PulsrController {
                 guard let self else { return }
                 let effects = self.stateMachine.mirroringSessionDisconnected(error: detail)
                 self.apply(effects)
+            },
+            onWatchSessionReady: { [weak self] in
+                guard let self else { return }
+                self.workoutManager.syncSettingsToWatch(self.settings.watchConfiguration)
             }
         ))
 
@@ -141,7 +146,6 @@ final class PulsrController {
         startHeartbeatTimer()
         Task {
             healthAccessState = await workoutManager.refreshHealthAuthorizationStatus()
-            workoutManager.syncSettingsToWatch(settings.watchConfiguration)
         }
     }
 
@@ -157,6 +161,7 @@ final class PulsrController {
                     startBridge()
                 }
             }
+            refreshZoneData()
         }
         updateIdleTimer()
     }
@@ -171,6 +176,19 @@ final class PulsrController {
             return
         }
         healthAccessState = await workoutManager.requestHealthAuthorization()
+        refreshZoneData()
+    }
+
+    private func refreshZoneData() {
+        guard healthAccessState == .authorized, zoneRefreshTask == nil else { return }
+        zoneRefreshTask = Task {
+            await workoutManager.requestZoneAuthorizationIfNeeded()
+            let data = await workoutManager.readZoneData(keeping: settings.healthZoneData)
+            if data != settings.healthZoneData {
+                updateSettings { $0.healthZoneData = data }
+            }
+            zoneRefreshTask = nil
+        }
     }
 
     func startBridge() {
@@ -187,6 +205,7 @@ final class PulsrController {
             }
             let effects = stateMachine.startBridge(now: Date())
             apply(effects)
+            refreshZoneData()
         }
     }
 
@@ -298,6 +317,9 @@ final class PulsrController {
             now: t
         )
         _ = stateMachine.centralSubscribed(totalCount: 1, now: t)
+        var demoSettings = settings
+        demoSettings.healthZoneData = HealthZoneData(restingHeartRate: 60, observedMaxHeartRate: 180)
+        _ = stateMachine.updateSettings(demoSettings)
         heartRateHistory = [
             124, 126, 129, 131, 134, 136, 138, 139, 141, 143, 142, 144,
             145, 147, 149, 151, 150, 148, 147, 149, 152, 154, 153, 150,

@@ -8,6 +8,7 @@
 - **Battery-Friendly Watch Session:** Runs `HKWorkoutSession` with `locationType = .indoor` so the Apple Watch does not duplicate GPS tracking already performed by the BSC300T.
 - **Reliable Background Streaming:** Uses watchOS 10+ / iOS 17+ Workout Mirroring (`startMirroringToCompanionDevice` + `sendToRemoteWorkoutSession`) paired with CoreBluetooth `bluetooth-peripheral` background mode and State Preservation & Restoration.
 - **Clean Apple Health Integration:** Supports discarding the sensor-only Watch session (`discardWorkout()`) to prevent duplicate workouts alongside synced bike computer rides, with an optional mode to save the workout if desired.
+- **Personal Heart Rate Zones:** Uses the user's own Apple Health zones, or computes zones by heart rate reserve from recent resting and peak heart rate. Zones can be set by hand and are synced to the Watch.
 - **Auto-Stop on Disconnect:** Automatically ends the Watch session when the bike computer disconnects after a ride (configurable grace period).
 
 ## Conventions

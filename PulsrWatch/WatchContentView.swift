@@ -80,7 +80,7 @@ struct WatchContentView: View {
         guard let zone = controller.currentZone else {
             return Color(red: 0.96, green: 0.28, blue: 0.42)
         }
-        switch zone.number {
+        switch zone.level {
         case 1: return Color(red: 0.42, green: 0.76, blue: 0.98)
         case 2: return Color(red: 0.20, green: 0.84, blue: 0.58)
         case 3: return Color(red: 0.98, green: 0.75, blue: 0.22)
