@@ -2,26 +2,52 @@ import SwiftUI
 
 struct WatchContentView: View {
     let controller: WatchWorkoutController
+    @State private var isChoosingPath = false
 
     var body: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(statusColor)
-                    .frame(width: 8, height: 8)
-                Text(statusLabel)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                Spacer()
-                Text(controller.settings.workoutMode == .discardSensorOnly ? "Sensor" : "Health")
-                    .font(.caption2.weight(.medium))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(.white.opacity(0.12), in: Capsule())
+        VStack(spacing: 4) {
+            ViewThatFits(in: .vertical) {
+                content
+                ScrollView { content }
             }
+            .frame(maxHeight: .infinity)
+            startStopButton
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(1)
+        }
+        .padding(.horizontal, 6)
+        .padding(.bottom, 8)
+        .ignoresSafeArea(edges: .bottom)
+        .sheet(isPresented: $isChoosingPath) {
+            WatchPathView(controller: controller)
+        }
+    }
 
-            Spacer(minLength: 2)
+    private var content: some View {
+        VStack(spacing: 5) {
+            Button {
+                isChoosingPath = true
+            } label: {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(statusColor)
+                        .frame(width: 8, height: 8)
+                    Text("\(displayedPath.title) · \(statusLabel)")
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .foregroundStyle(.secondary)
+                }
+                .font(.caption2.weight(.semibold))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(.white.opacity(0.14), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Übertragungsweg ändern")
+
+            Spacer(minLength: 0)
 
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Image(systemName: "heart.fill")
@@ -29,7 +55,7 @@ struct WatchContentView: View {
                     .foregroundStyle(accentColor)
 
                 Text(controller.currentBPM.map(String.init) ?? "––")
-                    .font(.system(size: 52, weight: .heavy, design: .rounded))
+                    .font(.system(size: 46, weight: .heavy, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(.white)
                     .contentTransition(.numericText())
@@ -45,35 +71,52 @@ struct WatchContentView: View {
                     .foregroundStyle(.orange)
                     .lineLimit(2)
                     .multilineTextAlignment(.center)
-            } else {
-                Text(controller.isRunning ? "Messe Puls…" : "Pulsr HR Bridge")
+            } else if notice == nil {
+                Text(controller.isRunning ? "Messe Puls…" : workoutModeLabel)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
 
-            Spacer(minLength: 4)
-
-            Button {
-                Task {
-                    if controller.isRunning {
-                        await controller.stop()
-                    } else {
-                        await controller.startLocally()
-                    }
-                }
-            } label: {
-                Label(
-                    controller.isRunning ? "Stopp" : "Start",
-                    systemImage: controller.isRunning ? "stop.fill" : "play.fill"
-                )
-                .font(.headline)
-                .frame(maxWidth: .infinity)
+            if let notice {
+                Text(notice)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.orange)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(controller.isRunning ? .red : accentColor)
+            if let diagnostics {
+                Text(diagnostics)
+                    .font(.system(size: 9, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 4)
+    }
+
+    private var startStopButton: some View {
+        Button {
+            Task {
+                if controller.isRunning {
+                    await controller.stop()
+                } else {
+                    await controller.startLocally()
+                }
+            }
+        } label: {
+            Label(
+                controller.isRunning ? "Stopp" : "Start",
+                systemImage: controller.isRunning ? "stop.fill" : "play.fill"
+            )
+            .font(.headline)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(controller.isRunning ? .red : accentColor)
+        .disabled(controller.state == .stopping)
     }
 
     private var accentColor: Color {
@@ -89,14 +132,41 @@ struct WatchContentView: View {
         }
     }
 
+    private var workoutModeLabel: String {
+        controller.settings.workoutMode == .discardSensorOnly ? "Nur Sensor" : "Speichert in Health"
+    }
+
+    private var displayedPath: HeartRatePath {
+        controller.route.active ?? controller.chosenPath
+    }
+
+    private var directPhase: DirectBroadcastPhase? {
+        controller.isRunning && controller.route.active == .direct ? controller.directStatus?.phase ?? .preparing : nil
+    }
+
+    private var notice: String? {
+        if let reason = controller.route.fallbackReason {
+            return "Direkt nicht möglich: \(reason.explanation)"
+        }
+        if controller.stoppedAfterDisconnect { return "Beendet: Radcomputer getrennt." }
+        return nil
+    }
+
+    private var diagnostics: String? {
+        guard directPhase != nil || controller.route.fallbackReason != nil else { return nil }
+        return controller.directStatus?.diagnostics
+    }
+
     private var statusColor: Color {
+        if let directPhase { return directPhase.isConnected ? .green : .orange }
         if controller.isRunning && controller.isMirroringActive { return .green }
         if controller.isRunning { return .orange }
         return .gray
     }
 
     private var statusLabel: String {
-        if controller.isRunning && controller.isMirroringActive { return "iPhone live" }
+        if let directPhase { return directPhase.label }
+        if controller.isRunning && controller.isMirroringActive { return "Live" }
         if controller.isRunning { return "Verbinde…" }
         return "Bereit"
     }

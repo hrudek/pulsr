@@ -7,6 +7,7 @@ import WatchKit
 
 /// Runs an energy-efficient cycling `HKWorkoutSession` on Apple Watch and mirrors live
 /// heart rate telemetry and Watch battery level to the companion iPhone over watchOS 10+ Workout Mirroring.
+/// On the direct path it advertises as a heart rate sensor itself and does not mirror.
 @MainActor
 @Observable
 final class WatchWorkoutController: NSObject {
@@ -20,6 +21,8 @@ final class WatchWorkoutController: NSObject {
     private var builder: HKLiveWorkoutBuilder?
     private var currentSessionID: String = UUID().uuidString
     private var keepAliveTask: Task<Void, Never>?
+    private var broadcaster: WatchHeartRateBroadcaster?
+    private var lastHeartRateAt = Date.distantPast
 
     private(set) var settings: PulsrSettings
     private(set) var state: PulsrWatchState = .idle
@@ -27,10 +30,18 @@ final class WatchWorkoutController: NSObject {
     private(set) var isMirroringActive: Bool = false
     private(set) var lastError: String?
     private(set) var isDemoMode: Bool = false
+    private(set) var route = WatchHeartRateRoute()
+    private(set) var directStatus: WatchHeartRateBroadcaster.Status?
+    private(set) var stoppedAfterDisconnect = false
+    /// Path for the next session started on the Watch.
+    var chosenPath: HeartRatePath {
+        didSet { chosenPath.save(to: defaults) }
+    }
 
     private override init() {
         self.defaults = UserDefaults(suiteName: PulsrConstants.appGroupID) ?? .standard
         self.settings = PulsrSettings.load(from: defaults)
+        self.chosenPath = HeartRatePath.load(from: defaults)
         super.init()
         WKInterfaceDevice.current().isBatteryMonitoringEnabled = true
         if WCSession.isSupported() {
@@ -59,7 +70,7 @@ final class WatchWorkoutController: NSObject {
             settings.locationMode = locationMode
             settings.save(to: defaults)
         }
-        await startSession(using: configuration)
+        await startSession(using: configuration, origin: .phone)
     }
 
     func startLocally() async {
@@ -70,7 +81,7 @@ final class WatchWorkoutController: NSObject {
         let configuration = HKWorkoutConfiguration()
         configuration.activityType = .cycling
         configuration.locationType = settings.locationMode == .indoor ? .indoor : .outdoor
-        await startSession(using: configuration)
+        await startSession(using: configuration, origin: .watch)
     }
 
     func stop(saveWorkout: Bool? = nil) async {
@@ -80,6 +91,7 @@ final class WatchWorkoutController: NSObject {
             isMirroringActive = false
             currentBPM = nil
             keepAliveTask?.cancel()
+            await endRoute()
             return
         }
 
@@ -87,13 +99,19 @@ final class WatchWorkoutController: NSObject {
         keepAliveTask?.cancel()
         keepAliveTask = nil
 
-        await sendMessage(.status(WatchStatusUpdate(
-            workoutState: .ended,
-            watchBatteryPercent: currentBatteryPercent(),
-            detail: nil,
-            sessionID: currentSessionID
-        )))
+        let run = route.run
+        let wasDirect = route.active == .direct
+        await endRoute()
+        if !wasDirect {
+            await sendStatus(.ended)
+        }
 
+        activeSession.delegate = nil
+        activeBuilder.delegate = nil
+        if session === activeSession {
+            session = nil
+            builder = nil
+        }
         activeSession.end()
         do {
             try await activeBuilder.endCollection(at: Date())
@@ -109,27 +127,33 @@ final class WatchWorkoutController: NSObject {
             activeBuilder.discardWorkout()
         }
 
-        activeSession.delegate = nil
-        activeBuilder.delegate = nil
-        session = nil
-        builder = nil
+        guard route.run == run else { return }
         isMirroringActive = false
         currentBPM = nil
         state = .idle
     }
 
-    private func startSession(using configuration: HKWorkoutConfiguration) async {
+    private func startSession(using configuration: HKWorkoutConfiguration, origin: WatchHeartRateRoute.Origin) async {
         guard !isRunning else {
-            await ensureMirroringStarted()
+            if origin == .phone, route.active == .direct {
+                await apply(route.phoneRequestedSession(), for: route.run)
+            } else if route.active != .direct {
+                await startMirroring(for: route.run)
+            }
             return
         }
 
         lastError = nil
+        directStatus = nil
+        stoppedAfterDisconnect = false
+        isMirroringActive = false
+        let run = route.begin(origin: origin, chosen: chosenPath)
         state = .starting
         currentSessionID = UUID().uuidString
 
         do {
             try await requestHealthAuthorization()
+            guard let initialPath = route.path(for: run) else { return }
             let newSession = try HKWorkoutSession(healthStore: healthStore, configuration: configuration)
             let newBuilder = newSession.associatedWorkoutBuilder()
             newBuilder.dataSource = HKLiveWorkoutDataSource(
@@ -143,29 +167,142 @@ final class WatchWorkoutController: NSObject {
             session = newSession
             builder = newBuilder
 
-            await ensureMirroringStarted()
+            if initialPath == .viaPhone {
+                guard await startMirroring(for: run) else { return }
+            }
 
             let startDate = Date()
             newSession.startActivity(with: startDate)
             try await newBuilder.beginCollection(at: startDate)
+            guard let path = route.path(for: run) else { return }
 
             state = .running
-            await sendMessage(.status(WatchStatusUpdate(
-                workoutState: .running,
-                watchBatteryPercent: currentBatteryPercent(),
-                detail: nil,
-                sessionID: currentSessionID
-            )))
-            startKeepAliveLoop()
+            if path == .direct {
+                startDirectBroadcast(for: run)
+            } else {
+                if initialPath == .direct {
+                    guard await startMirroring(for: run) else { return }
+                }
+                await sendStatus(.running)
+                guard route.path(for: run) != nil else { return }
+                startKeepAliveLoop(for: run)
+            }
             logger.info("Started PulsrWatch cycling workout session (indoor=\(configuration.locationType == .indoor))")
         } catch {
+            guard route.path(for: run) != nil else { return }
             logger.error("Failed starting Watch workout session: \(error.localizedDescription, privacy: .public)")
             lastError = error.localizedDescription
             state = .failed
             session = nil
             builder = nil
             isMirroringActive = false
+            await endRoute()
         }
+    }
+
+    private func startDirectBroadcast(for run: WatchHeartRateRoute.Run) {
+        let broadcaster = WatchHeartRateBroadcaster(name: settings.advertisedName) { [weak self] status in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self?.handleDirectStatus(status, for: run)
+                }
+            }
+        }
+        self.broadcaster = broadcaster
+        endWaitingPhoneBridge()
+        publishBatteryLevel()
+        broadcaster.start()
+
+        keepAliveTask?.cancel()
+        keepAliveTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, !Task.isCancelled, self.isRunning, self.route.path(for: run) == .direct else { break }
+                let now = Date()
+                if self.route.shouldAutoStop(at: now, settings: self.settings) {
+                    self.logger.info("Auto-stop after bike computer disconnect")
+                    self.stoppedAfterDisconnect = true
+                    Task {
+                        guard self.route.path(for: run) != nil else { return }
+                        await self.stop()
+                    }
+                    break
+                }
+                self.publishHeartRate(at: now)
+                self.publishBatteryLevel()
+            }
+        }
+    }
+
+    private func handleDirectStatus(_ status: WatchHeartRateBroadcaster.Status, for run: WatchHeartRateRoute.Run) {
+        guard route.path(for: run) == .direct else { return }
+        directStatus = status
+        let effects = route.broadcastChanged(to: status.phase, now: Date())
+        guard !effects.isEmpty else { return }
+        logger.warning("Direct broadcast failed, switching to iPhone")
+        Task { await apply(effects, for: run) }
+    }
+
+    private func apply(_ effects: [WatchHeartRateRoute.Effect], for run: WatchHeartRateRoute.Run) async {
+        for effect in effects {
+            guard route.path(for: run) != nil else { return }
+            switch effect {
+            case .stopDirectBroadcast:
+                keepAliveTask?.cancel()
+                await stopBroadcaster()
+            case .startMirroring:
+                guard session != nil, state == .running || state == .paused else { continue }
+                guard await startMirroring(for: run) else { return }
+                await sendStatus(state)
+                guard route.path(for: run) != nil else { return }
+                startKeepAliveLoop(for: run)
+            }
+        }
+    }
+
+    private func endRoute() async {
+        route.end()
+        await stopBroadcaster()
+    }
+
+    private func stopBroadcaster() async {
+        let stopping = broadcaster
+        broadcaster = nil
+        await stopping?.stop()
+    }
+
+    /// An iPhone still waiting for the Watch would advertise a second sensor.
+    private func endWaitingPhoneBridge() {
+        sendOverWatchConnectivity(.status(WatchStatusUpdate(
+            workoutState: .ended,
+            watchBatteryPercent: currentBatteryPercent(),
+            sessionID: currentSessionID
+        )))
+    }
+
+    private func publishHeartRate(at now: Date) {
+        broadcaster?.publishHeartRate(.current(
+            bpm: currentBPM ?? 0,
+            receivedAt: lastHeartRateAt,
+            now: now,
+            staleAfter: Double(settings.staleHeartRateSeconds)
+        ))
+    }
+
+    private func publishBatteryLevel() {
+        if let percent = currentBatteryPercent() {
+            broadcaster?.publishBatteryLevel(percent)
+        }
+    }
+
+    /// Returns `false` when `run` was stopped meanwhile. The iPhone may then have attached to the ended session
+    /// after it was told to stop, so it is told again.
+    @discardableResult
+    private func startMirroring(for run: WatchHeartRateRoute.Run) async -> Bool {
+        await ensureMirroringStarted()
+        guard route.path(for: run) == nil else { return true }
+        if route.active == nil { endWaitingPhoneBridge() }
+        return false
     }
 
     private func ensureMirroringStarted() async {
@@ -189,27 +326,27 @@ final class WatchWorkoutController: NSObject {
         try await healthStore.requestAuthorization(toShare: typesToShare, read: typesToRead)
     }
 
-    private func startKeepAliveLoop() {
+    private func startKeepAliveLoop(for run: WatchHeartRateRoute.Run) {
         keepAliveTask?.cancel()
         keepAliveTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(5))
-                guard let self, !Task.isCancelled, self.isRunning else { break }
+                guard let self, !Task.isCancelled, self.isRunning, self.route.path(for: run) != nil else { break }
                 if !self.isMirroringActive {
-                    await self.ensureMirroringStarted()
+                    guard await self.startMirroring(for: run) else { break }
                 }
-                await self.sendMessage(.status(WatchStatusUpdate(
-                    workoutState: self.state,
-                    watchBatteryPercent: self.currentBatteryPercent(),
-                    detail: nil,
-                    sessionID: self.currentSessionID
-                )))
+                await self.sendStatus(self.state)
             }
         }
     }
 
     private func handleCollectedHeartRate(_ bpm: Int) async {
         currentBPM = bpm
+        lastHeartRateAt = Date()
+        if route.active == .direct {
+            publishHeartRate(at: lastHeartRateAt)
+            return
+        }
         let telemetry = HeartRateTelemetry(
             bpm: bpm,
             timestamp: Date().timeIntervalSince1970,
@@ -223,18 +360,15 @@ final class WatchWorkoutController: NSObject {
 
     private func handleCompanionCommand(_ command: CompanionCommand) async {
         switch command {
+        case .stop where route.active == .direct, .ping where route.active == .direct:
+            logger.info("Ignored iPhone command during a direct session")
         case .stop(let saveWorkout):
             logger.info("Received stop command from iPhone (saveWorkout=\(saveWorkout))")
             await stop(saveWorkout: saveWorkout)
         case .configure(let config):
             applyConfiguration(config)
         case .ping:
-            await sendMessage(.status(WatchStatusUpdate(
-                workoutState: state,
-                watchBatteryPercent: currentBatteryPercent(),
-                detail: nil,
-                sessionID: currentSessionID
-            )))
+            await sendStatus(state)
         }
     }
 
@@ -243,19 +377,37 @@ final class WatchWorkoutController: NSObject {
         settings.save(to: defaults)
     }
 
+    private func sendStatus(_ workoutState: PulsrWatchState) async {
+        await sendMessage(.status(WatchStatusUpdate(
+            workoutState: workoutState,
+            watchBatteryPercent: currentBatteryPercent(),
+            detail: nil,
+            sessionID: currentSessionID
+        )))
+    }
+
     private func sendMessage(_ message: PulsrMessage) async {
         guard let payload = try? PulsrMessageCodec.encode(message) else { return }
+        let run = route.run
+        let belongsToRunningSession = route.active != nil
 
         if let session {
             do {
                 try await session.sendToRemoteWorkoutSession(data: payload)
-                isMirroringActive = true
+                if route.path(for: run) != nil { isMirroringActive = true }
                 return
             } catch {
                 logger.warning("Mirroring send failed: \(error.localizedDescription, privacy: .public)")
             }
         }
 
+        // After a stop this would arrive behind `.ended` and make the iPhone advertise again.
+        guard !belongsToRunningSession || route.path(for: run) != nil else { return }
+        sendOverWatchConnectivity(message)
+    }
+
+    private func sendOverWatchConnectivity(_ message: PulsrMessage) {
+        guard let payload = try? PulsrMessageCodec.encode(message) else { return }
         if WCSession.isSupported(), WCSession.default.activationState == .activated, WCSession.default.isReachable {
             WCSession.default.sendMessageData(payload, replyHandler: nil, errorHandler: nil)
         }
@@ -269,7 +421,11 @@ final class WatchWorkoutController: NSObject {
         isDemoMode = true
         state = .running
         currentBPM = 148
-        isMirroringActive = true
+        route.begin(origin: .watch, chosen: chosenPath)
+        isMirroringActive = chosenPath == .viaPhone
+        directStatus = chosenPath == .direct
+            ? WatchHeartRateBroadcaster.Status(phase: .connected(subscribers: 1), diagnostics: "Demo")
+            : nil
     }
 }
 
@@ -290,6 +446,7 @@ extension WatchWorkoutController: HKWorkoutSessionDelegate {
             case .ended, .stopped:
                 self.state = .idle
                 self.isMirroringActive = false
+                await self.endRoute()
             default:
                 break
             }
@@ -303,6 +460,7 @@ extension WatchWorkoutController: HKWorkoutSessionDelegate {
             self.lastError = message
             self.state = .failed
             self.isMirroringActive = false
+            await self.endRoute()
         }
     }
 
@@ -348,8 +506,10 @@ extension WatchWorkoutController: HKLiveWorkoutBuilderDelegate {
         let bpm = Int(quantity.doubleValue(for: unit).rounded())
         guard bpm > 0 else { return }
 
+        let source = ObjectIdentifier(workoutBuilder)
         Task { @MainActor [weak self] in
-            await self?.handleCollectedHeartRate(bpm)
+            guard let self, let builder = self.builder, ObjectIdentifier(builder) == source else { return }
+            await self.handleCollectedHeartRate(bpm)
         }
     }
 

@@ -100,7 +100,10 @@ public struct PulsrSettings: Codable, Sendable, Equatable {
         WatchConfigurationSnapshot(
             workoutMode: workoutMode,
             locationMode: locationMode,
-            zoneProfile: activeZoneProfile
+            zoneProfile: activeZoneProfile,
+            autoStopOnDisconnect: autoStopOnDisconnect,
+            disconnectGraceSeconds: disconnectGraceSeconds,
+            advertisedName: advertisedName
         )
     }
 
@@ -110,6 +113,9 @@ public struct PulsrSettings: Codable, Sendable, Equatable {
         if let zoneProfile = configuration.zoneProfile {
             syncedZoneProfile = zoneProfile
         }
+        autoStopOnDisconnect = configuration.autoStopOnDisconnect ?? autoStopOnDisconnect
+        disconnectGraceSeconds = configuration.disconnectGraceSeconds ?? disconnectGraceSeconds
+        advertisedName = configuration.advertisedName ?? advertisedName
     }
 
     /// Maximum used for zones by heart rate reserve.
